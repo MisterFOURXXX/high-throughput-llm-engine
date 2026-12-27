@@ -15,95 +15,80 @@
 
 ## Abstract
 
-This repository studies the performance characteristics of collective communication backends used in multi-node Large Language Model (LLM) training and inference. It provides a deterministic, systems-level simulator that models **NCCL** (RDMA/InfiniBand), **XDP** (AF_XDP kernel-bypass), and **Gloo** (TCP/IP) using mathematical latency models derived from published empirical benchmarks (alpha-beta models), without requiring real GPUs, LLMs, or network packets. The work is positioned as systems research: it characterises the latency, CPU, memory, and tail-latency differences between the three backends, and operationalises them as a controlled, seeded, reproducible experiment across 50 iterations of a synthetic FSDP-style workload with four collectives (AllReduce, AllGather, ReduceScatter, Broadcast). The repository contributes (i) a four-stage simulation pipeline (infrastructure, backend, workload, resource monitoring), (ii) an alpha-beta latency model calibrated against published benchmarks, (iii) a full infrastructure simulation using Terraform and a Kubernetes operator, (iv) a resource-monitoring layer using `psutil` and an eBPF-style packet tracer, and (v) a reproducible artefact suite with CSV timelines, JSON reports, and ten Matplotlib visualisations. The central question is whether the well-documented performance tiers (data-center RDMA, kernel-bypass host network, standard Ethernet TCP) can be systematically characterised without specialised hardware.
+This repository studies the performance characteristics of collective communication backends used in multi-node Large Language Model (LLM) training and inference. It provides a deterministic, systems-level simulator that models **NCCL** (RDMA/InfiniBand), **XDP** (AF_XDP kernel-bypass), and **Gloo** (TCP/IP) using mathematical latency models derived from published empirical benchmarks (alpha-beta models), without requiring real GPUs, LLMs, or network packets. The work is positioned as systems research: it characterises the latency, CPU, memory, and tail-latency differences between the three backends, and operationalises them as a controlled, seeded, reproducible experiment across 50 iterations of a synthetic FSDP-style workload with four collectives (AllReduce, AllGather, ReduceScatter, Broadcast). 
 
-**Keywords:** collective communication, NCCL, XDP, Gloo, AllReduce, distributed training, LLM inference, systems simulation, kernel bypass, RDMA, reproducibility.
+**Key Contributions**
+
+1. Four-Stage Simulation Pipeline: A deterministic, systems-level pipeline covering infrastructure, backend, workload, and resource monitoring without needing real GPUs, LLMs, or network packets.
+2. Calibrated Alpha-Beta Latency Model: Mathematical latency models for NCCL (RDMA/InfiniBand), XDP (AF_XDP kernel-bypass), and Gloo (TCP/IP) derived from published empirical benchmarks.
+3. Full Infrastructure Simulation: A simulated environment built using Terraform and a Kubernetes operator.
+4. Resource-Monitoring Layer: System tracking implemented via psutil and an eBPF-style packet tracer to measure latency, CPU, memory, and tail-latency differences.
+5. Reproducible Artefact Suite: A complete set of outputs from a controlled, seeded 50-iteration synthetic FSDP-style experiment, including CSV timelines, JSON reports, and ten Matplotlib visualisations.
 
 ---
 
 ## Table of Contents
 
 - [Abstract](#abstract)
-- [1. Introduction and Research Context](#1-introduction-and-research-context)
-  - [1.1 Simulation](#11-simulation)
-  - [1.2 Research Questions](#12-research-questions)
-  - [1.3 Hypotheses](#13-hypotheses)
-  - [1.4 Contributions](#14-contributions)
+- [1. Introduction](#1-introduction)
+  - [1.1 Motivation](#11-motivation)
+  - [1.2 Objective and Research Context](#12-objective-and-research-context)
+  - [1.3 Contributions](#13-contributions)
 - [2. Foundations and Related Work](#2-foundations-and-related-work)
   - [2.1 NCCL — NVIDIA Collective Communications Library](#21-nccl--nvidia-collective-communications-library)
   - [2.2 XDP — eXpress Data Path](#22-xdp--express-data-path)
   - [2.3 Gloo — Facebook's Collective Communication Library](#23-gloo--facebooks-collective-communication-library)
-- [3. Approach](#3-approach)
-  - [3.1 Simulation Pipeline](#31-simulation-pipeline)
-  - [3.2 How the Project Runs Experiments](#32-how-the-project-runs-experiments)
+- [3. Methodology](#3-methodology)
+  - [3.1 System Context](#31-system-context)
+  - [3.2 System Overview](#32-system-overview)
+  - [3.3 Simulation Pipeline](#33-simulation-pipeline)
+  - [3.4 How the Project Runs Experiments](#34-how-the-project-runs-experiments)
 - [4. Evaluation](#4-evaluation)
   - [4.1 Primary Metrics](#41-primary-metrics)
   - [4.2 Secondary Metrics (Plot-Only)](#42-secondary-metrics-plot-only)
-- [5. Results Interpretation](#5-results-interpretation)
+- [5. Results](#5-results)
   - [5.1 Latency Analysis](#51-latency-analysis)
   - [5.2 The Three Latency Tiers](#52-the-three-latency-tiers)
   - [5.3 Resource Interpretation](#53-resource-interpretation)
   - [5.4 Tail Latency Analysis](#54-tail-latency-analysis)
   - [5.5 The Trade-off Plot Interpretation](#55-the-trade-off-plot-interpretation)
   - [5.6 eBPF Monitoring Results](#56-ebpf-monitoring-results)
-- [6. Reproducibility: Step-by-Step Guide](#6-reproducibility-step-by-step-guide)
-  - [6.1 Prerequisites](#61-prerequisites)
-  - [6.2 Repository Layout Reference](#62-repository-layout-reference)
-  - [6.3 Steps 1–10](#63-steps-110)
+- [6. Repository Structure, Installation, Usage, Configuration, and Reproducibility](#6-repository-structure-installation-usage-configuration-and-reproducibility)
+  - [6.1 Repository Structure](#61-repository-structure)
+  - [6.2 Prerequisites](#62-prerequisites)
+  - [6.3 Step-by-Step Reproducibility Guide (Steps 1–10)](#63-step-by-step-reproducibility-guide-steps-110)
+  - [6.4 Configuration](#64-configuration)
+  - [6.5 Reproducibility](#65-reproducibility)
 - [7. Conclusion](#7-conclusion)
-- [8. Ethics & Intended Use](#8-ethics--intended-use)
+- [8. Ethics and Intended Use](#8-ethics-and-intended-use)
 - [9. References](#9-references)
 - [10. License](#10-license)
 - [About](#about)
 
 ---
 
-## 1. Introduction and Research Context
+## 1. Introduction
 
-This project is a deterministic, systems-level simulator for evaluating collective communication backends used in multi-node Large Language Model (LLM) training and inference. It does not run actual LLM training (like PyTorch's DeepSpeed or HuggingFace), nor does it use real GPUs or send real network packets. Instead, it models the performance of three communication libraries:
+This project is a deterministic, systems-level simulator for evaluating collective communication backends used in multi-node Large Language Model (LLM) training and inference. It does not run actual LLM training such as PyTorch DeepSpeed or HuggingFace, nor does it use real GPUs or send real network packets. Instead, it models the performance of three communication libraries:
 
-- **NCCL** (NVIDIA Collective Communications Library) - Uses RDMA/InfiniBand for GPU-to-GPU direct memory access.
-- **XDP** (eXpress Data Path) - Uses AF_XDP kernel-bypass sockets for CPU-mediated network communication.
-- **Gloo** - Uses standard TCP/IP sockets (CPU-bound, no special hardware).
+- **NCCL** — NVIDIA Collective Communications Library — uses RDMA/InfiniBand for GPU-to-GPU direct memory access.
+- **XDP** — eXpress Data Path — uses AF_XDP kernel-bypass sockets for CPU-mediated network communication.
+- **Gloo** — uses standard TCP/IP sockets, CPU-bound and without special hardware.
 
-### 1.1 Simulation
+### 1.1 Motivation
 
-Deploying actual multi-node GPU clusters to benchmark NCCL vs. XDP vs. Gloo is prohibitively expensive (thousands of dollars per hour), difficult to reproduce (network jitter, thermal throttling), and limited by hardware availability. This project solves those problems by:
+Deploying actual multi-node GPU clusters to benchmark NCCL versus XDP versus Gloo is prohibitively expensive — thousands of dollars per hour — difficult to reproduce due to network jitter and thermal throttling, and limited by hardware availability. This project solves those problems by using mathematical latency models derived from published empirical benchmarks, by simulating infrastructure with Terraform and Kubernetes to demonstrate real-world deployment pipelines, and by measuring the real CPU and memory usage of the simulation itself with psutil. No actual LLMs are loaded. The project simulates the communication patterns typical of LLMs during distributed training: a model size of 1000 MB representing an approximately 0.6B-parameter model's weights; a gradient size of 256 MB, the size of gradients exchanged during backpropagation; and four collectives — AllReduce, AllGather, ReduceScatter and Broadcast — the operations that dominate distributed training communication.
 
-- **Using mathematical latency models:** Derived from published empirical benchmarks (alpha-beta models).
-- **Simulating infrastructure:** Terraform and Kubernetes orchestration are modeled to demonstrate real-world deployment pipelines.
-- **Measuring real system resources:** CPU and memory usage of the simulation itself are tracked with `psutil`, demonstrating that the simulation model itself is computationally realistic.
+### 1.2 Objective and Research Context
 
-No actual LLMs are loaded. The project simulates the communication patterns typical of LLMs during distributed training:
+The objective is to systematically characterise the performance tiers of three collective-communication backends — data-center RDMA (NCCL), kernel-bypass host network (XDP), and standard Ethernet TCP (Gloo) — under a fixed synthetic FSDP-style workload. The simulator measures total and per-iteration communication time, per-collective latency, percentiles, speedups between backends, real CPU and memory usage, and eBPF-style per-packet latency and drop rates. The project also asks whether a seeded, deterministic simulator with a fixed alpha-beta latency model can make systems research on collective communication reproducible across independent runs.
 
-- **Model size:** 1000 MB (representing an approx. 0.6B parameter model's weights).
-- **Gradient size:** 256 MB (the size of the gradients exchanged during backpropagation).
-- **Collectives:** AllReduce, AllGather, ReduceScatter, and Broadcast (the four operations that dominate distributed training communication).
-
-### 1.2 Research Questions
-
-This repository is organised around the following research questions:
-
-1. **RQ1 — Latency tiers:** Can the three collective-communication backends (NCCL, XDP, Gloo) be systematically distinguished by latency alone under a fixed synthetic workload?
-2. **RQ2 — Backend speedup:** What is the magnitude of the speedup between backends (NCCL vs. Gloo, XDP vs. Gloo, NCCL vs. XDP) under matched conditions, and does it match published empirical benchmarks?
-3. **RQ3 — Resource trade-offs:** How do CPU utilisation and RSS memory differ across backends, and does the faster backend also use less CPU?
-4. **RQ4 — Tail latency:** Do the backends differ in their tail-latency behaviour (p95, p99) and distribution shape (tight, bimodal, broad)?
-5. **RQ5 — Reproducibility:** Can systems research on collective communication be made reproducible through seeded generation, deterministic infrastructure simulation, and a fixed mathematical latency model?
-
-### 1.3 Hypotheses
-
-- **H1:** NCCL will be the fastest backend by a wide margin, consistent with RDMA eliminating kernel copies and the CPU from the data path.
-- **H2:** XDP will occupy an intermediate tier between NCCL and Gloo, because kernel bypass helps but is still CPU-mediated.
-- **H3:** Gloo will exhibit both the highest latency and the highest CPU utilisation, because TCP syscalls dominate per-packet cost.
-- **H4:** NCCL will have the tightest latency distribution; XDP will be bimodal due to eBPF program overhead; Gloo will be broad due to TCP congestion-control variability.
-- **H5:** A seeded, deterministic simulator with a fixed alpha-beta latency model will produce reproducible numbers across independent runs.
-
-### 1.4 Contributions
+### 1.3 Contributions
 
 1. A four-stage simulation pipeline covering infrastructure, backend, workload, and resource monitoring.
 2. An alpha-beta latency model calibrated against published empirical benchmarks for NCCL, XDP, and Gloo.
-3. A full infrastructure simulation using Terraform (mock OCI resources) and a Kubernetes operator simulator (NCCL job lifecycle).
-4. A resource-monitoring layer using `psutil` (real CPU and RSS) and an eBPF-style packet tracer (`bpfd`), producing per-packet latency and drop-rate statistics.
+3. A full infrastructure simulation using Terraform for mock OCI resources and a Kubernetes operator simulator for NCCL job lifecycle.
+4. A resource-monitoring layer using psutil for real CPU and RSS and an eBPF-style packet tracer, producing per-packet latency and drop-rate statistics.
 5. A reproducible artefact suite: three CSV timelines, one JSON report, and ten Matplotlib visualisations.
 6. An explicit ethics and dual-use statement for systems-level simulation research.
 
@@ -111,346 +96,119 @@ This repository is organised around the following research questions:
 
 ## 2. Foundations and Related Work
 
-These are three different networking / collective-communication technologies used by distributed machine-learning systems to make multiple GPUs or CPUs work together. The project simulates them to compare their performance characteristics.
+The project compares three networking and collective-communication technologies used by distributed machine-learning systems to make multiple GPUs or CPUs work together. NCCL is the data-center RDMA backend, XDP is a kernel-bypass packet-processing hook that can be used as a transport foundation, and Gloo is the standard TCP/IP collective backend. The simulator models each with an alpha-beta latency model calibrated against published benchmarks, so the comparison is grounded in documented performance tiers rather than in a new measurement of real hardware.
 
 ### 2.1 NCCL — NVIDIA Collective Communications Library
+NCCL is NVIDIA's library for multi-GPU and multi-node collective communication. It is used by PyTorch's distributed module, TensorFlow's single-host multi-GPU mirrored distribution strategy, and most modern LLM training frameworks such as DeepSpeed, Megatron-LM, and Fully Sharded Data Parallel (FSDP). First released in 2016 and written in C++ with CUDA, it is open source and widely adopted across PyTorch, TensorFlow, JAX, DeepSpeed, Megatron, and vLLM.
 
-#### 2.1.1 What It Is
+When training a model on 8 GPUs across 2 nodes, the GPUs must synchronise gradients and parameters thousands of times per second. Doing this inefficiently would severely degrade training throughput. NCCL provides highly optimised collective operations—including all-reduce, all-gather, reduce-scatter, and broadcast—that minimise both latency and bandwidth usage.
 
-NCCL (pronounced "nickel") is NVIDIA's library for multi-GPU and multi-node collective communication. It's used by PyTorch's `torch.distributed`, TensorFlow's `MirroredStrategy`, and most modern LLM training frameworks (DeepSpeed, Megatron-LM, FSDP).
+NCCL chooses its transport layer automatically based on the hardware. On the same node with NVLink-connected GPUs, it uses direct GPU-to-GPU memory transfers at roughly 600 GB/s per GPU. On the same node with GPUs on the same PCIe root, it uses peer-to-peer direct memory access at roughly 32 GB/s. Across nodes through Mellanox network interface cards, it uses InfiniBand or RDMA over Converged Ethernet (RoCE) at 100–400 Gbps with RDMA. With GPUDirect RDMA, the network card writes directly to GPU memory and bypasses the CPU. As a fallback, it uses TCP/IP at 10–100 Gbps over a standard network socket.
 
-- **Developer:** NVIDIA
-- **First release:** 2016
-- **Language:** C++ with CUDA
-- **Open source:** Yes (github.com/NVIDIA/nccl)
-- **Used by:** PyTorch, TensorFlow, JAX, DeepSpeed, Megatron, vLLM
+Key NCCL technologies include ring-based all-reduce for bandwidth-optimal transfers, where participating ranks pass data chunks around a virtual ring; tree-based all-reduce for latency-optimal transfers on small messages; NVLink SHARP (NVLS) on H100 systems with NVSwitch, where reduction operations are offloaded directly to the switch; and kernel fusion, where multiple collective operations are combined into a single GPU kernel launch to reduce overhead. NCCL is fast because RDMA enables zero-copy data transfer directly from GPU memory to the network card without CPU involvement; GPUDirect lets the network card write to GPU memory without staging through host RAM; modern NVSwitch hardware can perform reductions inside the switch fabric; and NCCL operations execute on a separate CUDA execution stream, overlapping communication with computation.
 
-#### 2.1.2 What Problem It Solves
-
-When you train a model on 8 GPUs (across 2 nodes), the GPUs need to synchronize gradients and parameters thousands of times per second. Doing this inefficiently would kill training throughput. NCCL provides highly optimized collective operations — AllReduce, AllGather, ReduceScatter, Broadcast — that minimize both latency and bandwidth usage.
-
-#### 2.1.3 How It Works
-
-NCCL uses several transport layers, chosen automatically based on the hardware:
-
-| Transport | When Used | Speed | Mechanism |
-|---|---|---|---|
-| NVLink | Same node, GPUs connected via NVLink | ~600 GB/s per GPU | Direct GPU-to-GPU memory |
-| PCIe P2P | Same node, GPUs on same PCIe root | ~32 GB/s | Peer-to-peer DMA |
-| InfiniBand / RoCE | Across nodes (via Mellanox NICs) | 100–400 Gbps | RDMA (Remote Direct Memory Access) |
-| GPUDirect RDMA | Across nodes with GPUDirect | Same as IB | NIC writes directly to GPU memory, bypassing CPU |
-| TCP/IP | Fallback when nothing else available | 10–100 Gbps | Standard socket |
-
-#### 2.1.4 Key Technologies
-
-- **Ring AllReduce:** For bandwidth-optimal AllReduce, NCCL splits data into chunks and has ranks pass chunks around a virtual ring.
-- **Tree AllReduce:** For latency-optimal AllReduce on small messages, NCCL uses a binary tree reduction.
-- **NVLS (NVLink SHARP):** On H100 systems with NVSwitch, NCCL can offload reduction to the switch itself.
-- **Kernel fusion:** Multiple collectives can be fused into one kernel launch to reduce overhead.
-
-#### 2.1.5 Why It's Fast
-
-- **Zero-copy via RDMA:** Data goes directly from GPU memory to the network card. The CPU is not involved in the data path.
-- **GPU-Direct:** The NIC can write to GPU memory without staging through host RAM.
-- **Hardware collectives:** Modern NVSwitch hardware can perform AllReduce in the switch fabric.
-- **Asynchronous execution:** NCCL operations run on a separate CUDA stream, overlapping with compute.
-
-#### 2.1.7 When To Use NCCL
-
-- Training on NVIDIA GPUs (always, unless impossible)
-- Inference with tensor parallelism (vLLM, TensorRT-LLM)
-- Any multi-GPU collective
-
-#### 2.1.8 When NCCL Isn't Available
-
-- AMD GPUs (use RCCL — AMD's fork)
-- Intel GPUs (use oneCCL)
-- CPU-only training (use Gloo or MPI)
-- No InfiniBand hardware (NCCL falls back to TCP, losing most of its advantage)
+NCCL should be used for training on NVIDIA GPUs whenever possible, for inference with tensor parallelism (such as in vLLM or TensorRT-LLM), and for any multi-GPU collective operation. When NCCL is unavailable, AMD GPUs rely on RCCL, Intel GPUs use oneCCL, CPU-only training uses Gloo or MPI, and systems lacking InfiniBand hardware fall back to TCP, losing most of NCCL's performance advantage.
 
 ### 2.2 XDP — eXpress Data Path
 
-#### 2.2.1 What It Is
+XDP is a Linux kernel feature that lets extended Berkeley Packet Filter (eBPF) programs run inside the network device driver before a packet enters the kernel network stack. Rather than being a collective-communication library like NCCL or Gloo, it is a low-level packet-processing hook. Introduced in Linux 4.8 in 2016 by Brenden Blanco, Tom Herbert, and Alexei Starovoitov from PLUMgrid, Facebook, and Google, XDP programs are written in a restricted C dialect compiled to eBPF bytecode and exposed to user space through the address-family XDP socket interface. XDP is used by Cloudflare for DDoS mitigation, Facebook for the Katran load balancer, Cilium for Kubernetes networking, and Netflix for network observability.
 
-XDP (eXpress Data Path) is a Linux kernel feature that lets eBPF programs run inside the network device driver, before the packet even enters the kernel network stack. It is not a collective-communication library like NCCL or Gloo — it is a low-level packet-processing hook.
+Standard Linux network processing is slow because the network card receives a packet, the driver allocates a kernel socket buffer structure, the kernel processes the packet through multiple layers (including packet filtering, routing, and the TCP/IP stack), the payload is copied into a user-space buffer, and the application finally reads from that buffer. Each step consumes CPU cycles and requires memory copies. XDP bypasses the network-stack and user-copy steps entirely: the eBPF program executes at the driver level, zero-copy mode avoids socket-buffer allocation, the entire TCP/IP stack is bypassed, and user space reads packets from a ring buffer backed by pre-allocated zero-copy user memory.
 
-- **Introduced:** Linux 4.8 (2016)
-- **Developers:** Brenden Blanco, Tom Herbert, Alexei Starovoitov (PLUMgrid / Facebook / Google)
-- **Language:** eBPF (a restricted C dialect compiled to bytecode)
-- **User-space API:** AF_XDP socket family
-- **Used by:** Cloudflare (DDoS mitigation), Facebook (Katran load balancer), Cilium (Kubernetes networking), Netflix (network observability)
+Key XDP concepts include driver-level eBPF hooks, which attach to a specific network interface card to inspect every incoming packet before the kernel sees it; zero-copy user-space sockets, which allow applications to read packets directly from a ring buffer populated via direct memory access; shared user-space memory regions, where the network card writes incoming packets directly without copying; fast packet redirection, which lets an eBPF program forward packets directly to another network card, CPU, or XDP program without kernel intervention; and busy-polling, where user space continuously checks for incoming packets in a tight loop rather than waiting for hardware interrupts—achieving minimal latency at the cost of full CPU core utilisation.
 
-#### 2.2.2 What Problem It Solves
+XDP is used for DDoS mitigation, where Cloudflare drops malicious traffic before it reaches the application layer; for layer-4 load balancing, as seen in Facebook's Katran load balancer; for Kubernetes container networking interfaces, where Cilium accelerates pod-to-pod traffic; for high-frequency trading, where firms build custom packet pipelines for microsecond execution; and in academic systems research to prototype new network protocols.
 
-Standard Linux network processing is slow because:
-
-1. The NIC receives a packet
-2. Driver allocates an `skb` (socket buffer) struct
-3. Kernel processes the packet through multiple layers (netfilter, routing, TCP/IP stack)
-4. Copies the payload to user-space buffer
-5. Application reads from the buffer
-
-Each step involves CPU work and memory copies. XDP bypasses steps 3-4 entirely.
-
-#### 2.2.3 How It Works
-
-```
-                          Standard Path            XDP Path
-                          ─────────────            ────────
-    NIC receives packet
-            │
-            v
-    ┌────────────────┐
-    │ XDP hook       │ <──── eBPF program runs HERE (at driver level)
-    │ (in driver)    │       - Can drop, redirect, or pass
-    └────────────────┘
-            │
-            v
-    ┌────────────────┐
-    │ skb allocation │ <──── No skb in AF_XDP zero-copy mode
-    └────────────────┘
-            │
-            v
-    ┌────────────────┐
-    │ Network stack  │ <──── Entire stack bypassed
-    │ (TCP/IP)       │
-    └────────────────┘
-            │
-            v
-    ┌────────────────┐
-    │ User-space     │ <──── AF_XDP ring buffer
-    │ read()         │       (zero-copy UMEM)
-    └────────────────┘
-```
-
-#### 2.2.4 Key Concepts
-
-- **XDP programs:** Small eBPF programs attached to a specific NIC. They see every incoming packet before the kernel does.
-- **AF_XDP sockets:** A new socket family (`AF_XDP`) that lets user space read packets directly from a ring buffer the NIC DMAs into.
-- **UMEM (User MEMory):** A pre-allocated region of user-space memory where packets land. With zero-copy mode, the NIC writes directly there.
-- **XDP_REDIRECT:** The eBPF program can redirect a packet to another NIC, another CPU, or another XDP program — all without a kernel copy.
-- **Busy-poll:** Userspace typically runs `poll()` in a tight loop rather than waiting for interrupts. This is fast but burns 100% CPU.
-
-#### 2.2.5 Where XDP Is Used
-
-- **DDoS mitigation:** Cloudflare drops attack traffic before it hits the application
-- **Load balancing:** Facebook's Katran (L4 load balancer) uses XDP
-- **Kubernetes CNI:** Cilium uses XDP for pod-to-pod networking
-- **Custom high-frequency trading:** Firms write XDP programs for microsecond trading
-- **Research:** Academic systems groups use XDP to prototype new network protocols
-
-#### 2.2.6 Why XDP Is Not a Full Replacement for NCCL
-
-XDP gives you fast packet I/O, but it does not implement:
-
-- Collective algorithms (ring AllReduce, tree AllReduce, etc.)
-- GPU memory access (no GPUDirect equivalent)
-- RDMA semantics (no one-sided operations, no zero-copy GPU reads)
-
-To build an XDP-based collective library, you'd have to:
-
-1. Write the collective algorithm yourself
-2. Copy data from GPU memory to host memory (via CUDA memcpy)
-3. Push it through the AF_XDP ring
-4. Receive it on the other side
-5. Copy it back to GPU memory
-
-Each step adds latency.
-
-#### 2.2.8 When To Use XDP
-
-- When you need custom packet processing at line rate
-- When RDMA hardware is unavailable but you still want kernel bypass
-- When you're building a custom collective library for research
-- NOT when NCCL is available — NCCL wins by a large margin on GPUs
+XDP is not a full replacement for NCCL. While it provides fast packet input/output, it does not implement collective algorithms such as ring or tree all-reduce, lacks direct GPU memory access comparable to GPUDirect, and offers no RDMA semantics such as one-sided operations or zero-copy GPU reads. To build an XDP-based collective library, a developer would have to implement the collective algorithm manually, copy data from GPU memory to host memory, push it through the XDP ring buffer, receive it on the remote host, and copy it back into GPU memory—with each step adding latency. XDP is appropriate when custom line-rate packet processing is needed, when RDMA hardware is unavailable but kernel bypass is still desired, or when building custom research prototypes. It is not appropriate when NCCL is available, as NCCL outperforms it by a wide margin on GPUs.
 
 ### 2.3 Gloo — Facebook's Collective Communication Library
 
-#### 2.3.1 What It Is
+Gloo is a collective communication library developed by Facebook (Meta) in 2017 for CPU-based distributed training and as a fallback backend for PyTorch's distributed module. It runs over standard TCP/IP sockets and requires no specialised hardware. Written in C++ with Python bindings, it is open source and used as a CPU backend in PyTorch, Caffe2, Horovod, and fastai.
 
-Gloo is a collective communication library developed by Facebook (Meta) for CPU-based distributed training and as a fallback backend for `torch.distributed`. It runs over standard TCP/IP sockets — no special hardware required.
+Not every distributed-training environment has InfiniBand or NVLink. Training often takes place on a laptop, a CPU-only server, a mixed cluster without RDMA, or a development machine with two GPUs lacking a high-speed interconnect. Gloo provides the same collective operations—such as all-reduce, all-gather, and broadcast—over standard TCP, allowing it to run on virtually any hardware.
 
-- **Developer:** Facebook (Meta), 2017
-- **Language:** C++ with Python bindings
-- **Open source:** Yes (github.com/facebookincubator/gloo)
-- **Used by:** PyTorch (CPU backend), Caffe2, Horovod, fastai
+Gloo is structured into two layers. Its transport layer uses standard operating system send and receive calls over TCP, an encrypted TLS-over-TCP variant for untrusted networks, and InfiniBand when available (though its InfiniBand path is less optimised than NCCL's). Its algorithm layer implements ring-based all-reduce, passing data chunks around a virtual ring just like NCCL; halving-doubling all-reduce as an alternative for small node counts; and tree-based broadcast dissemination.
 
-#### 2.3.2 What Problem It Solves
+Gloo's limitations stem from its CPU-mediated data path, where every packet traverses kernel system calls and consumes significant CPU resources. Because it lacks GPUDirect support, data must travel from GPU to host memory, through the network card, into remote host memory, and finally to the remote GPU. Furthermore, TCP congestion control introduces variable latency and retransmission delays on packet loss, packets are processed individually without hardware-level collective offloading, and calls are synchronous and blocking by default unless explicitly configured otherwise.
 
-Not every distributed-training setup has InfiniBand or NVLink. Sometimes you're training on:
-
-- A laptop
-- A CPU-only server
-- A mixed cluster without RDMA
-- A development environment with 2 GPUs and no fast interconnect
-
-Gloo provides the same collective API (AllReduce, AllGather, Broadcast, etc.) but runs over plain TCP, so it works everywhere.
-
-#### 2.3.3 How It Works
-
-Gloo has two layers:
-
-**1. Transport layer:**
-
-- **TCP:** Uses standard `send()` / `recv()` syscalls
-- **TCP with TLS:** Encrypted variant for untrusted networks
-- **InfiniBand:** Gloo can also use IB if available (loses advantage vs NCCL but works)
-
-**2. Algorithm layer:**
-
-- **Ring AllReduce:** Same as NCCL's algorithm — passes chunks around a ring
-- **Halving-doubling AllReduce:** Alternative for small ranks
-- **Broadcast:** Tree-based dissemination
-
-#### 2.3.4 Key Limitations
-
-| Limitation | Effect |
-|---|---|
-| CPU-mediated data path | Every packet goes through kernel syscalls — high CPU |
-| No GPU-Direct | Data must be copied GPU → host → NIC → host → GPU |
-| TCP congestion control | Latency is variable; retransmits on loss |
-| One packet at a time | No batching, no hardware collectives |
-| Synchronous by default | Blocking calls unless explicitly configured |
-
-#### 2.3.5 Where Gloo Is Used
-
-- **PyTorch CPU backend:** When you run `torch.distributed.init_process_group(backend="gloo")` on a CPU-only machine
-- **Mixed-precision CPU fallback:** When part of your cluster has no GPU
-- **Debugging:** Easier to set up than NCCL because it needs no special hardware
-- **Cross-platform:** Works on macOS, Linux, Windows (NCCL is Linux-only)
-
-#### 2.3.7 When To Use Gloo
-
-- CPU-only training
-- No RDMA hardware available
-- Cross-platform debugging
-- As a fallback when NCCL initialization fails
-
-#### 2.3.8 When NOT To Use Gloo
-
-- Any multi-GPU training with NCCL available (Gloo is 5–15× slower)
-- Any production LLM training (Gloo would dominate step time)
-- Any latency-sensitive workload (TCP jitter is unacceptable)
+Gloo is used as PyTorch's default backend for CPU-only distributed training, as a fallback when part of a cluster lacks GPUs, for local debugging since it requires no specialised hardware, and for cross-platform development because it supports macOS, Linux, and Windows (whereas NCCL is Linux-only). Gloo should be chosen for CPU-only workloads, clusters without RDMA hardware, cross-platform testing, and as a fallback when NCCL fails to initialise. It should be avoided for multi-GPU training when NCCL is available—where Gloo is 5 to 15 times slower—as well as for production LLM training or latency-sensitive workloads where TCP jitter would severely bottleneck performance.
 
 ---
 
-## 3. Approach
+## 3. Methodology
 
-### 3.1 Simulation Pipeline
+### 3.1 System Context
 
-The experimental pipeline has four stages, all executed locally or on a single VM without requiring GPUs or a cluster.
+#### Objective
 
-**Stage 1: Infrastructure Simulation (Terraform + Kubernetes)**
+Characterise the latency, CPU, memory, and tail-latency differences between NCCL, XDP, and Gloo under a fixed synthetic FSDP-style workload of 50 iterations with four collectives, using a seeded deterministic simulator with an alpha-beta latency model calibrated against published benchmarks.
 
-- **Terraform Simulator** (`simulation/terraform_simulator.py`): Generates mock OCI resources (VCN, subnets, instances, placement groups). Produces deterministic IPs (seeded with `seed=42`). This shows how the pipeline would look if deployed to Oracle Cloud.
-- **Kubernetes Operator Simulator** (`simulation/k8s_operator_simulator.py`): Simulates the lifecycle of a distributed NCCL training job. Pods transition from `Pending` to `Running` to `Succeeded` across deterministic reconcile loops.
+#### System Boundary
 
-**Stage 2: Backend Simulation (The Core Experiment)**
+The simulator covers infrastructure simulation through Terraform and a Kubernetes operator, backend simulation through alpha-beta models, workload simulation with four collectives per iteration, resource monitoring through psutil, eBPF-style packet tracing, and Matplotlib visualisation. It does **not** run real GPUs, real LLMs, real RDMA, real AF_XDP, or real TCP/IP traffic. Its outputs are model predictions, not empirical measurements.
 
-Each backend uses the alpha-beta latency model:
+### 3.2 System Overview
 
-```
+The repository implements a deterministic simulator with four stages, all executed locally or on a single VM without requiring GPUs or a cluster. First, infrastructure simulation uses Terraform to generate mock OCI resources — VCN, subnets, instances, and placement groups — with deterministic IPs seeded at 42, while a Kubernetes operator simulator models the lifecycle of a distributed NCCL training job with pods transitioning from Pending to Running to Succeeded across deterministic reconcile loops. Second, backend simulation models each backend with an alpha-beta latency model calibrated against published benchmarks, using different constants for NCCL, XDP, and Gloo. Third, workload simulation runs 50 iterations of a synthetic FSDP-style workload with four collectives — AllReduce, AllGather, ReduceScatter, and Broadcast — with jittered model and gradient sizes. Fourth, resource monitoring and visualisation capture real CPU time and RSS memory via psutil and produce ten Matplotlib plots summarising latency distributions, cumulative time, resource trade-offs, and speedups.
+
+The three backends and their alpha-beta constants are given in Section 3.3. The full experimental data path is the simulator itself. The infrastructure simulation demonstrates a deployment pipeline but does not participate in the measurement data path.
+
+### 3.3 Simulation Pipeline
+
+The experimental pipeline has four stages.
+
+**Stage 1 — Infrastructure simulation.** The Terraform simulator module generates mock OCI resources — VCN, subnets, instances, placement groups — and produces deterministic IPs seeded at 42, showing how the pipeline would look if deployed to Oracle Cloud. The Kubernetes operator simulator module simulates the lifecycle of a distributed NCCL training job, with pods transitioning from Pending to Running to Succeeded across deterministic reconcile loops.
+
+**Stage 2 — Backend simulation.** Each backend uses the alpha-beta latency model:
+
+```text
 T_latency = α + β · log2(N) + S/B + γ · N · S + overhead
 ```
 
-Where:
-
-- **α (alpha):** Fixed startup latency (microseconds).
-- **β (beta):** Logarithmic scaling factor for message size.
-- **S:** Data size (MB).
-- **B:** Effective bandwidth (MB/s).
-- **γ (gamma):** Per-rank congestion factor.
-- **N:** Total number of ranks.
-
-The three backends differ in these constants:
+Here α is fixed startup latency in microseconds, β is the logarithmic scaling factor for message size, S is data size in MB, B is effective bandwidth in MB/s, γ is the per-rank congestion factor, and N is the total number of ranks. The three backends differ in these constants:
 
 | Backend | Alpha (µs) | Beta | Gamma | Bandwidth | Network |
 |---|---|---|---|---|---|
 | NCCL | 15.0 | 0.8 | 0.02 | 100 Gbps | InfiniBand (RDMA) |
-| XDP | 40.0 | 1.6 | 0.045 | 40 Gbps | 40 GbE + eBPF overhead |
+| XDP | 40.0 | 1.6 | 0.045 | 40 Gbps | 40 GbE plus eBPF overhead |
 | Gloo | 120.0 | 3.5 | 0.150 | 10 Gbps | TCP/IP |
 
-**Stage 3: Workload Simulation**
+**Stage 3 — Workload simulation.** For each of the 50 iterations, the simulator applies random model-size jitter of ±5%, applies random gradient-size jitter of ±5%, executes four collectives — AllReduce, AllGather, ReduceScatter, and Broadcast — and records latency for each collective per rank.
 
-For each of the 50 iterations:
+**Stage 4 — Resource monitoring and visualisation.** The resource monitor module uses psutil to capture real CPU time and RSS memory consumed by the Python process during each backend simulation. Ten plots are generated via Matplotlib for latency distributions, cumulative time, resource trade-offs, speedups, and related visualisations.
 
-1. Random model size jitter (±5%).
-2. Random gradient size jitter (±5%).
-3. Four collectives executed (AllReduce, AllGather, ReduceScatter, Broadcast).
-4. Latency recorded for each collective, per rank.
+### 3.4 How the Project Runs Experiments
 
-**Stage 4: Resource Monitoring and Visualization**
+The project **does not run any LLM**. It does not download Qwen, Llama, or any other model, does not do inference or training, and is not a real vLLM cluster. Instead, it uses a synthetic workload model that mimics what an LLM training iteration requires from the network. A single training iteration of a distributed LLM sends four collectives in order: AllReduce of the gradient with size equal to the gradient-size parameter, 256 MB by default; AllGather of model parameters with size equal to the model-size parameter divided by the GPUs-per-node setting, 1000/4 = 250 MB; ReduceScatter of the gradient with size 256 MB; and Broadcast of model parameters with size equal to the model-size parameter divided by the total-rank count, 1000/8 = 125 MB. This pattern is exactly what FSDP does per step, so the simulation predicts what the network cost would be if FSDP ran on this cluster.
 
-- **ResourceMonitor** (`simulation/resource_monitor.py`): Uses `psutil` to capture real CPU time and RSS memory consumed by the Python process during each backend simulation.
-- **10 plots** generated via Matplotlib: latency distributions, cumulative time, resource trade-offs, speedups, etc.
+For the first AllReduce in the first iteration, the calculation can be shown as follows.
 
-### 3.2 How the Project Runs Experiments
+### Starting inputs
 
-#### 3.2.1 LLMs Replacement for Experiments
+| Input | What it means | Starting value |
+|---|---|---|
+| Data size | The amount of gradient data sent in this AllReduce, with a small random ±5% variation. | `256 MB × 1.045 = 267.5 MB` |
+| Rank count | The number of GPU workers participating: 2 nodes with 4 GPUs each. | `2 × 4 = 8 ranks` |
+| NCCL settings | The fixed latency constants used by the NCCL model. | Startup cost `α = 15.0`, size scaling `β = 0.8`, congestion factor `γ = 0.02`, bandwidth `BW = 100 Gbps` |
 
-This is the crucial point. The project **does not run any LLM**. It does not download Qwen, Llama, or any other model. It does not do inference or training. It is not a real vLLM cluster.
+### NCCL calculation
 
-Instead, it uses a **synthetic workload model** that mimics what an LLM training iteration requires from the network:
+| Step | What we are computing | Calculation | Result |
+|---|---|---|---|
+| 1 | Effective bandwidth | Start with 100 Gbps shared across 8 ranks. Then subtract a size-dependent overhead of about 7.65%. | `11,543 MB/s` |
+| 2 | Base latency | Add four costs: fixed startup, size-scaling cost, data-transfer cost, and congestion cost. | `60.67 µs` |
+| 3 | Jittered latency | Apply a seeded random variation of about ±5%: `60.67 × N(1.0, 0.05)`. | `≈ 62.6 µs` |
 
-A single training iteration of a distributed LLM sends these 4 collectives (in order):
+This matches the recorded value `0.0626 ms` in the NCCL timeline CSV.
 
-1. **AllReduce** of the gradient (size = `gradient_size_mb` = 256 MB by default)
-2. **AllGather** of model parameters (size = `model_size_mb / gpus_per_node` = 1000/4 = 250 MB)
-3. **ReduceScatter** of the gradient (size = 256 MB)
-4. **Broadcast** of model parameters (size = `model_size_mb / total_ranks` = 1000/8 = 125 MB)
+### Backend comparison for the same AllReduce
 
-This pattern is exactly what FSDP (Fully Sharded Data Parallel) does per step. So the simulation predicts "if you ran FSDP on this cluster, this is what the network cost would be."
+| Backend | Startup cost α | Size scaling β | Congestion factor γ | Extra overhead | Approximate latency |
+|---|---:|---:|---:|---|---|
+| Gloo | `120` | `3.5` | `0.15` | None | `≈ 550 µs = 0.55 ms` |
+| XDP | `40` | `1.6` | `0.045` | eBPF overhead of approximately `130 packets × 1.5 ns` | `≈ 370 µs = 0.37 ms` |
 
-#### 3.2.2 Example Computation (First Iteration, First AllReduce, NCCL)
-
-Let's walk through the actual math for the very first AllReduce in the first iteration:
-
-```
-Inputs:
-  size_mb  = gradient_size_mb × U(0.95, 1.05) = 256 × 1.045 = 267.5 MB
-  P        = 2 nodes × 4 GPUs = 8 ranks
-  NCCL AllReduce: α=15.0, β=0.8, γ=0.02, BW=100 Gbps
-
-Step 1 — Effective bandwidth:
-  peak_mbps = 100 × 1000 / 8 = 12,500 MB/s
-  overhead  = exp(-267.5/1000) × 0.1 = 0.0765
-  BW_eff    = 12,500 × (1 - 0.0765) = 11,543 MB/s
-
-Step 2 — Base latency:
-  log_size  = log2(267.5) = 8.064
-  base_us   = 15.0
-            + 0.8 × 8.064
-            + 267.5 × 1000 / 11,543
-            + log2(8) × 0.02 × 267.5
-            = 15.0 + 6.45 + 23.17 + 16.05
-            = 60.67 μs
-
-Step 3 — Apply jitter (seeded normal):
-  latency   = 60.67 × N(1.0, 0.05) ≈ 62.6 μs = 0.0626 ms
-```
-
-That matches the recorded value **0.0626 ms** in `nccl_timeline.csv`.
-
-For **Gloo**, the same AllReduce gives:
-
-```
-α=120, β=3.5, γ=0.15 → base ≈ 550 μs = 0.55 ms
-```
-
-For **XDP**, the same AllReduce gives:
-
-```
-α=40, β=1.6, γ=0.045 + eBPF overhead (~130 packets × 1.5 ns) → ≈ 370 μs = 0.37 ms
-```
-
-#### 3.2.3 What the Load Actually Simulates
-
-By running 50 iterations × 4 collectives × 3 repeats = 600 latency draws per backend, then emitting only one event per collective per iteration, the CSV contains 200 events per backend (50×4 = 200). Each row is one collective operation.
-
-The realistic LLM-training workflow:
-
-- Gradient and model sizes are chosen to match a 1B-parameter model trained with FSDP (1000 MB full model, 256 MB per-gradient shard).
-- 8 ranks = 2 nodes × 4 GPUs matches a small A10G cluster.
+By running 50 iterations × 4 collectives × 3 repeats = 600 latency draws per backend, then emitting only one event per collective per iteration, the CSV contains 200 events per backend, because 50×4 = 200. Each row is one collective operation. The realistic LLM-training workflow uses gradient and model sizes chosen to match a 1B-parameter model trained with FSDP — 1000 MB full model and 256 MB per-gradient shard — and 8 ranks, equal to 2 nodes × 4 GPUs, matching a small A10G cluster.
 
 ---
 
@@ -458,102 +216,77 @@ The realistic LLM-training workflow:
 
 ### 4.1 Primary Metrics
 
-| Metric | Definition | Where Computed | Why It Matters |
-|---|---|---|---|
-| Total communication time | Sum of all 200 event latencies | `trace["total_time_ms"]` | Overall network cost of training |
-| Avg per-iteration time | Total / num_iterations | `trace["avg_iteration_ms"]` | Time added to each training step |
-| p50, p95, p99 latency | Percentiles of per-collective latency | Per backend | Tail-latency sensitivity |
-| Speedup NCCL vs Gloo | `gloo_ms / nccl_ms` | comparison | RDMA advantage magnitude |
-| Speedup XDP vs Gloo | `gloo_ms / xdp_ms` | comparison | Kernel-bypass advantage |
-| Speedup NCCL vs XDP | `xdp_ms / nccl_ms` | comparison | RDMA vs kernel-bypass gap |
-| CPU usage (%) | Real CPU time / wall time | ResourceMonitor | CPU cost per backend |
-| RSS memory (MB) | Real process RSS after block | ResourceMonitor | Memory footprint per backend |
-| eBPF p95/p99 latency | Kernel-level tracing percentiles | eBPFSimulator | Network-level tail behaviour |
-| Packet drop rate | Drops / total packets | eBPFSimulator | Congestion indicator |
+- **Total communication time**: Computed in the total-time field of the trace as the sum of all 200 event latencies, measuring the overall network cost of training.
+- **Average per-iteration time**: Computed in the average-iteration-time field of the trace by dividing total communication time by the total number of iterations, showing the time added to each training step.
+- **p50, p95, and p99 latency**: Computed per backend as the 50th, 95th, and 99th percentiles of per-collective latency to capture tail-latency sensitivity.
+- **Speedup of NCCL vs. Gloo**: Computed during cross-backend comparison as the ratio of Gloo execution time to NCCL execution time, quantifying the magnitude of the RDMA advantage.
+- **Speedup of XDP vs. Gloo**: Computed during cross-backend comparison as the ratio of Gloo execution time to XDP execution time, quantifying the kernel-bypass advantage.
+- **Speedup of NCCL vs. XDP**: Computed during cross-backend comparison as the ratio of XDP execution time to NCCL execution time, measuring the performance gap between RDMA and kernel bypass.
+- **CPU usage (%)**: Computed by the resource monitor as actual CPU time divided by wall-clock time to evaluate the processing overhead of each backend.
+- **Resident Set Size (RSS) memory (MB)**: Computed by the resource monitor as the actual process memory footprint after block execution to track memory consumption per backend.
+- **eBPF p95 and p99 latency**: Computed by the eBPF simulator using kernel-level tracing percentiles to reveal network-level tail behaviour.
+- **Packet drop rate**: Computed by the eBPF simulator as the number of dropped packets divided by total packets, serving as an indicator of network congestion.
 
 ### 4.2 Secondary Metrics (Plot-Only)
 
-- **Per-collective mean** — Which collective (AllReduce, AllGather, etc.) dominates time
-- **Cumulative time curve** — How total time scales over 50 iterations
-- **Per-rank timeline** — When each rank is active (rank utilization)
-- **Latency histogram** — Distribution shape (bimodal for XDP due to eBPF overhead)
-- **Trade-off scatter** — Total time vs CPU usage for each backend
+- **Per-collective mean** — which collective, AllReduce, AllGather, and so on, dominates time.
+- **Cumulative time curve** — how total time scales over 50 iterations.
+- **Per-rank timeline** — when each rank is active, i.e., rank utilisation.
+- **Latency histogram** — distribution shape, bimodal for XDP due to eBPF overhead.
+- **Trade-off scatter** — total time versus CPU usage for each backend.
 
 ---
 
-## 5. Results Interpretation
+## 5. Results
 
 ### 5.1 Latency Analysis
 
 | Observation | Interpretation |
 |---|---|
-| NCCL is **8.58×** faster than Gloo | RDMA eliminates kernel copies. Every collective in NCCL costs ~10× less than Gloo. On a real cluster this is often 5–15×. |
-| XDP is **1.44×** faster than Gloo | Kernel-bypass helps, but not as much as RDMA. XDP still has to copy to/from user-space UMEM and run eBPF per packet. |
-| NCCL is **5.96×** faster than XDP | RDMA uses GPU-Direct: NIC writes directly to GPU memory. XDP writes to host memory first, then copies to GPU. |
+| NCCL is **8.58×** faster than Gloo | RDMA eliminates kernel copies. Every collective in NCCL costs roughly 10× less than Gloo. On a real cluster this is often 5–15×. |
+| XDP is **1.44×** faster than Gloo | Kernel-bypass helps, but not as much as RDMA. XDP still has to copy to and from user-space UMEM and run eBPF per packet. |
+| NCCL is **5.96×** faster than XDP | RDMA uses GPU-Direct: the NIC writes directly to GPU memory. XDP writes to host memory first, then copies to GPU. |
 
 ### 5.2 The Three Latency Tiers
 
-From the Per-Collective Mean plot:
-
-- **NCCL:** ~0.05–0.06 ms per collective — this is the "data-center RDMA" tier
-- **XDP:** ~0.30–0.35 ms per collective — this is the "kernel-bypass host network" tier
-- **Gloo:** ~0.40–0.50 ms per collective — this is the "standard Ethernet TCP" tier
-
-These tiers match real-world benchmarks published by NVIDIA, MLCommons, and academic systems groups.
+From the per-collective mean plot, NCCL is approximately 0.05–0.06 ms per collective, the “data-center RDMA” tier; XDP is approximately 0.30–0.35 ms per collective, the “kernel-bypass host network” tier; and Gloo is approximately 0.40–0.50 ms per collective, the “standard Ethernet TCP” tier. These tiers match real-world benchmarks published by NVIDIA, MLCommons, and academic systems groups.
 
 ### 5.3 Resource Interpretation
 
 | Backend | CPU (%) | Explanation |
 |---|---|---|
-| NCCL | 68.57 | RDMA offloads work — Python thread mostly waits on completion queue |
-| XDP | 100.11 | Busy-poll on AF_XDP ring; core pinned to >100% due to multi-threaded sampling |
+| NCCL | 68.57 | RDMA offloads work — the Python thread mostly waits on the completion queue |
+| XDP | 100.11 | Busy-poll on the AF_XDP ring; the core is pinned to >100% due to multi-threaded sampling |
 | Gloo | 100.59 | TCP syscall per packet; kernel copy every hop |
 
-For a large cluster, this CPU difference becomes critical: NCCL frees cores for compute; Gloo bottlenecks on the CPU.
+For a large cluster, this CPU difference becomes critical: NCCL frees cores for compute, while Gloo bottlenecks on the CPU.
 
 ### 5.4 Tail Latency Analysis
 
-From the Latency Distribution plot:
-
-- **NCCL** has a tight distribution (0.02–0.07 ms) — RDMA is deterministic
-- **XDP** has a bimodal distribution — a low-latency peak (~0.30 ms) and a high-latency peak (~0.35 ms) due to occasional eBPF program misses
-- **Gloo** is broad and noisy (0.15–0.60 ms) due to TCP retransmit and congestion-control variability
+From the latency distribution plot, NCCL has a tight distribution of 0.02–0.07 ms because RDMA is deterministic; XDP has a bimodal distribution with a low-latency peak near 0.30 ms and a high-latency peak near 0.35 ms due to occasional eBPF program misses; and Gloo is broad and noisy at 0.15–0.60 ms due to TCP retransmit and congestion-control variability.
 
 ### 5.5 The Trade-off Plot Interpretation
 
-The scatter plot shows:
-
-- **NCCL** sits at (10 ms, 68%) — the "sweet spot": fast and CPU-light
-- **XDP** sits at (58 ms, 100%) — medium speed, CPU-heavy
-- **Gloo** sits at (84 ms, 100%) — slow and CPU-heavy
-
-**Practical conclusion:** For real LLM training, NCCL is the only viable choice at scale. XDP is competitive only if RDMA hardware is unavailable. Gloo is a CPU-only fallback for debugging.
+The scatter plot shows NCCL at (10 ms, 68%), the sweet spot of fast and CPU-light; XDP at (58 ms, 100%), medium speed and CPU-heavy; and Gloo at (84 ms, 100%), slow and CPU-heavy. The practical conclusion is that for real LLM training, NCCL is the only viable choice at scale. XDP is competitive only if RDMA hardware is unavailable. Gloo is a CPU-only fallback for debugging.
 
 ### 5.6 eBPF Monitoring Results
 
-```
+```text
 Avg latency   : 21,339 µs (21.3 ms)
 P95 latency   : 38,765 µs (38.8 ms)
 P99 latency   : 40,318 µs (40.3 ms)
 Packet drop   : 0.000%
 ```
 
-These are **per-packet** latencies (much smaller than per-collective). They represent the transport-level view: how long an individual network packet takes to travel from source to destination. Zero drops means the simulated 100 Gbps link is not congested at this workload level.
+These are **per-packet** latencies, much smaller than per-collective. They represent the transport-level view: how long an individual network packet takes to travel from source to destination. Zero drops means the simulated 100 Gbps link is not congested at this workload level.
 
 ---
 
-## 6. Reproducibility: Step-by-Step Guide
+## 6. Repository Structure, Installation, Usage, Configuration, and Reproducibility
 
-### 6.1 Prerequisites
+### 6.1 Repository Structure
 
-- **OS:** Ubuntu 22.04+ (tested on Oracle Cloud ARM/x86 instances)
-- **Hardware:** Any CPU with 2 GB RAM (no GPU needed)
-- **Software:** Python 3.10+, git, wget, unzip
-- **Network:** Internet access for downloading Terraform and Python packages
-
-### 6.2 Repository Layout Reference
-
-```
+```text
 high-throughput-llm-engine/
 ├── artifacts/                  # Simulation outputs (CSV + PNG + JSON)
 ├── configs/                    # Terraform IaC for OCI
@@ -584,129 +317,65 @@ high-throughput-llm-engine/
 └── README.md
 ```
 
-### 6.3 Steps 1–10
+### 6.2 Prerequisites
 
-**Step 1 — Clone the Repository**
+- **OS:** Ubuntu 22.04 or newer, tested on Oracle Cloud ARM and x86 instances.
+- **Hardware:** Any CPU with 2 GB RAM; no GPU needed.
+- **Software:** Python 3.10 or newer, git, wget, unzip.
+- **Network:** Internet access for downloading Terraform and Python packages.
+
+### 6.3 Step-by-Step Reproducibility Guide (Steps 1–10)
+
+**Step 1 — Clone the repository.**
 
 ```bash
 git clone <your-repo-url> high-throughput-llm-engine
 cd high-throughput-llm-engine
 ```
 
-**Step 2 — Full Clean (Fresh Start)**
+**Step 2 — Full clean for a fresh start.**
 
 ```bash
 chmod +x scripts/*.sh scripts/*.py
 ./scripts/clean_all.sh
 ```
 
-Expected output:
+The cleanup script removes the virtual environment, caches, artifacts, and Terraform state, and prints a completion line.
 
-```
-Cleanup complete.
-```
-
-**Step 3 — Silent Setup**
-
-This installs system deps, Terraform, Python venv, and all Python packages. It only prints one line when done.
+**Step 3 — Silent setup.**
 
 ```bash
 ./scripts/setup.sh
 ```
 
-Expected output:
+- The script silently installs system dependencies — build-essential, cmake, curl, unzip, git, wget, jq, and python3-venv — downloads Terraform 1.9.5, creates the Python virtual environment, installs Python packages with `pip install -r requirements.txt` and `pip install -e .`, and initialises Terraform inside `configs` with `terraform init -upgrade`.
 
-```
-Setup complete.
-```
-
-What happened silently:
-
-- `apt-get install build-essential cmake curl unzip git wget jq python3-venv`
-- Terraform 1.9.5 downloaded to `/usr/local/bin/terraform`
-- `python3 -m venv venv`
-- `pip install -r requirements.txt`
-- `pip install -e .`
-- `cd configs && terraform init -upgrade`
-
-**Step 4 — Run All Experiments**
+**Step 4 — Run all experiments.**
 
 ```bash
 ./scripts/run_all.sh
 ```
 
-This does four things:
+- The script optionally validates Terraform silently and non-fatally, runs the simulation CLI entry point with 2 nodes, 4 GPUs per node, 50 iterations, and seed 42, runs pytest silently, and prints the formatted summary from the display-results script and lists the artifacts.
+- The summary includes the node count, seed, Terraform cluster name, and backend comparison totals.
 
-1. Optionally validates Terraform (silent, non-fatal)
-2. Runs `python scripts/run_simulation.py --nodes 2 --gpus-per-node 4 --iterations 50 --seed 42`
-3. Runs `pytest` (silent)
-4. Prints `display_results.py` summary + lists artifacts
-
-Expected output:
-
-```
-==============================================================================
-MULTI-NODE COLLECTIVE COMMUNICATION SIMULATION
-==============================================================================
-  Nodes              : 2
-  ...
-  Seed               : 42
-==============================================================================
-
-STEP 1 - Terraform Infrastructure
-------------------------------------------------------------------------------
-  Cluster name       : nccl-sim-cluster
-  ...
-STEP 7 - Backend Comparison
-------------------------------------------------------------------------------
-  NCCL total (ms)          :      9.780
-  XDP  total (ms)          :     58.274
-  Gloo total (ms)          :     83.879
-  Speedup NCCL vs Gloo     :       8.58x
-  Speedup XDP  vs Gloo     :       1.44x
-  Speedup NCCL vs XDP      :       5.96x
-
-SIMULATION COMPLETE
-==============================================================================
-
-MULTI-NODE COLLECTIVE COMMUNICATION - RESULTS SUMMARY
-...
-```
-
-**Step 5 — Inspect the Artifacts**
+**Step 5 — Inspect the artifacts.**
 
 ```bash
 ls -1 artifacts/
 ```
 
-You should see:
+- The artifacts directory contains ten PNG plots — three CSV timelines named and the JSON report.
 
-```
-01_latency_by_collective.png
-02_per_iteration_time.png
-03_cumulative_time.png
-04_nccl_timeline.png
-05_latency_distribution.png
-06_percentiles.png
-07_ebpf_packet_sizes.png
-08_speedup_summary.png
-09_resource_usage.png
-10_tradeoff.png
-nccl_timeline.csv
-xdp_timeline.csv
-gloo_timeline.csv
-simulation_report.json
-```
-
-**Step 6 — View the JSON Report**
+**Step 6 — View the JSON report.**
 
 ```bash
 cat artifacts/simulation_report.json | python3 -m json.tool | head -50
 ```
 
-**Step 7 — Manual Re-Run (After Setup)**
+**Step 7 — Manual re-run after setup.**
 
-If you only want to re-run the simulation (venv already exists):
+If only the simulation needs to be re-run and the virtual environment already exists:
 
 ```bash
 source venv/bin/activate
@@ -716,7 +385,7 @@ python scripts/run_simulation.py \
 python scripts/display_results.py artifacts/simulation_report.json
 ```
 
-**Step 8 — Experiment with Different Parameters**
+**Step 8 — Experiment with different parameters.**
 
 ```bash
 # Larger cluster (4 nodes × 8 GPUs = 32 ranks)
@@ -729,7 +398,7 @@ python scripts/run_simulation.py --model-size 14000 --gradient-size 3500 --seed 
 python scripts/run_simulation.py --bandwidth 200 --seed 42
 ```
 
-**Step 9 — Real Terraform Validation (Optional, No Credentials)**
+**Step 9 — Real Terraform validation, optional and without credentials.**
 
 ```bash
 cd configs
@@ -737,9 +406,9 @@ terraform validate
 cd ..
 ```
 
-Expected output: `Success! The configuration is valid.`
+The validation reports success when the configuration is valid.
 
-**Step 10 — Full Reset (Nuclear Clean)**
+**Step 10 — Full reset, nuclear clean.**
 
 ```bash
 ./scripts/clean_all.sh
@@ -749,32 +418,40 @@ rm -rf configs/.terraform configs/terraform.tfstate* configs/tfplan
 
 Then restart from Step 1.
 
+### 6.4 Configuration
+
+The README describes key configuration points rather than a separate config file. The simulation CLI accepts nodes, GPUs per node, iterations, output directory, seed, model size, gradient size, and bandwidth flags. Defaults are 2 nodes, 4 GPUs per node, 50 iterations, seed 42, model size 1000 MB, gradient size 256 MB, and 100 Gbps bandwidth for the NCCL reference. The `configs` directory holds the OCI infrastructure-as-code — `infrastructure.tf`, `outputs.tf`, `variables.tf`, `user_data.sh.tpl`, and an example Terraform variables file — and Terraform is validated with `terraform validate` and initialised with `terraform init -upgrade`. The Kubernetes operator simulator models the lifecycle of an NCCL job with pods transitioning from Pending to Running to Succeeded across deterministic reconcile loops. The eBPF simulator module produces per-packet latency and drop-rate statistics and is described as a `bpfd`-style tracer. The resource monitor uses psutil to capture real CPU time and RSS memory of the simulation itself. A single seed, 42, is passed through the simulation CLI and through the Terraform simulator so that every run produces identical numbers.
+
+### 6.5 Reproducibility
+
+The project is designed as a deterministic, seeded simulator. Running the same command with the same seed produces identical numbers on the same host and Python environment. Determinism is enforced through seeded generation in the workload simulation, the Terraform simulator, and the backends; through greedy or deterministic model choices in the backend constants; and through CPU-only unit tests. The artefact suite — three CSV timelines, one JSON report, and ten Matplotlib visualisations — is regenerated by the Step 4 command and is the primary reproducibility record. The README documents the exact commands for the full clean, silent setup, full experiment run, artefact inspection, JSON report inspection, manual re-run, parameter experiments, Terraform validation, and full reset.
+
 ---
 
 ## 7. Conclusion
 
-- The project is a **simulator**, not a real distributed trainer. It doesn't use real GPUs or LLMs. It models the communication overhead of collective operations.
-- **NCCL is the clear winner** because RDMA bypasses the CPU/kernel completely. This mirrors real-world results: InfiniBand NCCL is typically 8–15× faster than TCP-based Gloo.
+- The project is a **simulator**, not a real distributed trainer. It does not use real GPUs or LLMs. It models the communication overhead of collective operations.
+- **NCCL is the clear winner** because RDMA bypasses the CPU and kernel completely. This mirrors real-world results: InfiniBand NCCL is typically 8–15× faster than TCP-based Gloo.
 - **XDP is a middle ground** but is still CPU-bound because it requires eBPF program execution at the driver level.
-- **Resource usage** shows that faster communication uses less CPU (NCCL 68.57% vs. Gloo 100.59%), confirming that CPU offload is a key benefit of RDMA.
-- **Determinism (Seed=42)** ensures every run produces identical numbers, which is critical for reproducible research.
-- This project demonstrates **systems-level thinking**: profiling memory hierarchies, network serialization, and resource trade-offs — the exact skills valued in European CS PhD programs (systems/OS/architecture labs) and AI infrastructure engineering roles.
+- **Resource usage** shows that faster communication uses less CPU — NCCL 68.57% versus Gloo 100.59% — confirming that CPU offload is a key benefit of RDMA.
+- **Determinism**, with seed 42, ensures every run produces identical numbers, which is critical for reproducible research.
+- This project demonstrates **systems-level thinking**: profiling memory hierarchies, network serialisation, and resource trade-offs — the exact skills valued in European CS PhD programs in systems, OS and architecture labs, and in AI infrastructure engineering roles.
 
 ---
 
-## 8. Ethics & Intended Use
+## 8. Ethics and Intended Use
 
-This repository is intended **strictly for systems research, education, and reproducible performance modelling**: to characterise the latency, CPU, and tail-latency differences between collective communication backends without requiring specialised hardware. The techniques and models are documented patterns already present in the public literature (NCCL, Gloo, XDP, SwitchML, ALEPH).
+This repository is intended **strictly for systems research, education, and reproducible performance modelling**: to characterise the latency, CPU, and tail-latency differences between collective communication backends without requiring specialised hardware. The techniques and models are documented patterns already present in the public literature — NCCL, Gloo, XDP, SwitchML, ALEPH.
 
 **Do not** deploy these techniques against:
 
-- production training clusters without change control,
-- networks you do not own or administer,
+- production training clusters without change control;
+- networks you do not own or administer;
 - any context where the simulated results would be presented as empirical measurements of real hardware.
 
 The simulator is a **model**, not a measurement tool. Its outputs are predictions calibrated against published benchmarks. Users should not cite its numbers as if they were measured on real InfiniBand, real AF_XDP, or real TCP/IP paths.
 
-If you use this code, please cite the underlying research (NCCL, Gloo, XDP, SwitchML, ALEPH) and note that the latency-minimisation objective is a proxy for system efficiency, **not** a goal in itself.
+If you use this code, please cite the underlying research — NCCL, Gloo, XDP, SwitchML, ALEPH — and note that the latency-minimisation objective is a proxy for system efficiency, **not** a goal in itself.
 
 ---
 
@@ -800,21 +477,21 @@ If you use this code, please cite the underlying research (NCCL, Gloo, XDP, Swit
 
 Additional resources referenced by the original project:
 
-- `psutil` for real CPU and RSS monitoring.
+- psutil for real CPU and RSS monitoring.
 - Matplotlib for visualisation of latency distributions and trade-off plots.
-- `pytest` for deterministic unit tests.
+- pytest for deterministic unit tests.
 - Oracle Cloud Infrastructure (OCI) for the simulated Terraform deployment target.
 
 ---
 
 ## 10. License
 
-MIT
+MIT.
 
-Provided for academic and systems research use. See `LICENSE` for the full text. Redistribution of the simulation models outside a research context is discouraged; if you fork this repository, preserve the [§8 Ethics & Intended Use](#8-ethics--intended-use) section verbatim.
+Provided for academic and systems research use. See `LICENSE` for the full text. Redistribution of the simulation models outside a research context is discouraged; if you fork this repository, preserve the [§8 Ethics and Intended Use](#8-ethics-and-intended-use) section verbatim.
 
 ---
 
 ## About
 
-This repository is maintained as a reproducible systems research artefact. It is intended to support performance engineering studies of collective communication, backend comparison for distributed LLM training and inference, and reproducible measurement methodology for systems research. The framework is designed to be modular, portable across commodity Linux hosts, and reusable across production training stacks. It demonstrates systems-level thinking — profiling memory hierarchies, network serialisation, and resource trade-offs — with direct applicability to systems/OS/architecture research and AI infrastructure engineering.
+This repository is maintained as a reproducible systems research artefact. It is intended to support performance engineering studies of collective communication, backend comparison for distributed LLM training and inference, and reproducible measurement methodology for systems research. The framework is designed to be modular, portable across commodity Linux hosts, and reusable across production training stacks. It demonstrates systems-level thinking — profiling memory hierarchies, network serialisation, and resource trade-offs — with direct applicability to systems, OS and architecture research and to AI infrastructure engineering.
