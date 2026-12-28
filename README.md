@@ -17,14 +17,6 @@
 
 This repository studies the performance characteristics of collective communication backends used in multi-node Large Language Model (LLM) training and inference. It provides a deterministic, systems-level simulator that models **NCCL** (RDMA/InfiniBand), **XDP** (AF_XDP kernel-bypass), and **Gloo** (TCP/IP) using mathematical latency models derived from published empirical benchmarks (alpha-beta models), without requiring real GPUs, LLMs, or network packets. The work is positioned as systems research: it characterises the latency, CPU, memory, and tail-latency differences between the three backends, and operationalises them as a controlled, seeded, reproducible experiment across 50 iterations of a synthetic FSDP-style workload with four collectives (AllReduce, AllGather, ReduceScatter, Broadcast). 
 
-**Key Contributions**
-
-1. Four-Stage Simulation Pipeline: A deterministic, systems-level pipeline covering infrastructure, backend, workload, and resource monitoring without needing real GPUs, LLMs, or network packets.
-2. Calibrated Alpha-Beta Latency Model: Mathematical latency models for NCCL (RDMA/InfiniBand), XDP (AF_XDP kernel-bypass), and Gloo (TCP/IP) derived from published empirical benchmarks.
-3. Full Infrastructure Simulation: A simulated environment built using Terraform and a Kubernetes operator.
-4. Resource-Monitoring Layer: System tracking implemented via psutil and an eBPF-style packet tracer to measure latency, CPU, memory, and tail-latency differences.
-5. Reproducible Artefact Suite: A complete set of outputs from a controlled, seeded 50-iteration synthetic FSDP-style experiment, including CSV timelines, JSON reports, and ten Matplotlib visualisations.
-
 ---
 
 ## Table of Contents
@@ -79,18 +71,18 @@ This project is a deterministic, systems-level simulator for evaluating collecti
 
 Deploying actual multi-node GPU clusters to benchmark NCCL versus XDP versus Gloo is prohibitively expensive — thousands of dollars per hour — difficult to reproduce due to network jitter and thermal throttling, and limited by hardware availability. This project solves those problems by using mathematical latency models derived from published empirical benchmarks, by simulating infrastructure with Terraform and Kubernetes to demonstrate real-world deployment pipelines, and by measuring the real CPU and memory usage of the simulation itself with psutil. No actual LLMs are loaded. The project simulates the communication patterns typical of LLMs during distributed training: a model size of 1000 MB representing an approximately 0.6B-parameter model's weights; a gradient size of 256 MB, the size of gradients exchanged during backpropagation; and four collectives — AllReduce, AllGather, ReduceScatter and Broadcast — the operations that dominate distributed training communication.
 
-### 1.2 Objective and Research Context
+### 1.2 Objective
 
 The objective is to systematically characterise the performance tiers of three collective-communication backends — data-center RDMA (NCCL), kernel-bypass host network (XDP), and standard Ethernet TCP (Gloo) — under a fixed synthetic FSDP-style workload. The simulator measures total and per-iteration communication time, per-collective latency, percentiles, speedups between backends, real CPU and memory usage, and eBPF-style per-packet latency and drop rates. The project also asks whether a seeded, deterministic simulator with a fixed alpha-beta latency model can make systems research on collective communication reproducible across independent runs.
 
 ### 1.3 Contributions
 
-1. A four-stage simulation pipeline covering infrastructure, backend, workload, and resource monitoring.
-2. An alpha-beta latency model calibrated against published empirical benchmarks for NCCL, XDP, and Gloo.
-3. A full infrastructure simulation using Terraform for mock OCI resources and a Kubernetes operator simulator for NCCL job lifecycle.
-4. A resource-monitoring layer using psutil for real CPU and RSS and an eBPF-style packet tracer, producing per-packet latency and drop-rate statistics.
-5. A reproducible artefact suite: three CSV timelines, one JSON report, and ten Matplotlib visualisations.
-6. An explicit ethics and dual-use statement for systems-level simulation research.
+The repository contributions include:
+1. Four-Stage Simulation Pipeline: A deterministic, systems-level pipeline covering infrastructure, backend, workload, and resource monitoring without needing real GPUs, LLMs, or network packets.
+2. Calibrated Alpha-Beta Latency Model: Mathematical latency models for NCCL (RDMA/InfiniBand), XDP (AF_XDP kernel-bypass), and Gloo (TCP/IP) derived from published empirical benchmarks.
+3. Full Infrastructure Simulation: A simulated environment built using Terraform and a Kubernetes operator.
+4. Resource-Monitoring Layer: System tracking implemented via psutil and an eBPF-style packet tracer to measure latency, CPU, memory, and tail-latency differences.
+5. Reproducible Artefact Suite: A complete set of outputs from a controlled, seeded 50-iteration synthetic FSDP-style experiment, including CSV timelines, JSON reports, and ten Matplotlib visualisations.
 
 ---
 
